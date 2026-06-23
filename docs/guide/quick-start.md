@@ -95,8 +95,24 @@ export default defineConfig({
         // entries and their transitive CJS sub-deps.
         traverseVitePlugin(),
     ],
+    // IMPORTANT: Vite applies `plugins` to workers in dev, but NOT to worker
+    // bundles in a production build. You must re-apply them via `worker.plugins`
+    // or the kusto worker ships without the polyfills + Bridge.NET shim and
+    // crashes at runtime with `ReferenceError: global is not defined` — silently
+    // breaking KQL highlighting and autocomplete in production builds only.
+    worker: {
+        plugins: () => [
+            nodePolyfills({ overrides: { fs: null } }),
+            traverseVitePlugin(),
+        ],
+    },
 });
 ```
+
+> [!WARNING]
+> The `worker:` block is not optional. Because the failure only appears in a
+> production build (and the worker fails silently), it's easy to ship a broken
+> editor after testing only in `vite dev`. Always smoke-test a production build.
 
 `@mhjuma/traverse/vite-plugin` exports a single function that:
 

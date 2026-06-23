@@ -1,5 +1,13 @@
 # @mhjuma/traverse
 
+## 0.4.1
+
+### Patch Changes
+
+- Fix KQL syntax highlighting and autocomplete silently breaking in production builds. The `@kusto/monaco-kusto` worker crashed at load with `ReferenceError: global is not defined` because Vite only applies the main `plugins` array to workers in dev — production worker bundles shipped without the Bridge.NET `global` shim and the Node polyfills.
+
+  Consumers must now also re-apply `nodePolyfills` + `traverseVitePlugin()` via Vite's `worker.plugins`. This is documented in the quick-start guide and the `traverseVitePlugin` JSDoc, and applied to the bundled web and desktop apps.
+
 ## 0.4.0
 
 ### Minor Changes

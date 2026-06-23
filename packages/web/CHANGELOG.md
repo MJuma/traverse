@@ -1,5 +1,12 @@
 # traverse-web
 
+## 0.1.4
+
+### Patch Changes
+
+- Updated dependencies
+  - @mhjuma/traverse@0.4.1
+
 ## 0.1.3
 
 ### Patch Changes
