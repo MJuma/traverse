@@ -1,5 +1,12 @@
 # traverse-desktop
 
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies
+  - @mhjuma/traverse@0.4.1
+
 ## 0.1.3
 
 ### Patch Changes

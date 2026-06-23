@@ -11,6 +11,17 @@ export default defineConfig({
         nodePolyfills({ overrides: { fs: null } }),
         traverseVitePlugin(),
     ],
+    // Vite applies the main `plugins` to workers in dev, but NOT to the worker
+    // bundle during build. Without re-applying them here, the kusto worker ships
+    // without the Bridge.NET `global` shim + node polyfills and crashes at
+    // runtime with `ReferenceError: global is not defined`, killing KQL
+    // highlighting + autocomplete in production builds.
+    worker: {
+        plugins: () => [
+            nodePolyfills({ overrides: { fs: null } }),
+            traverseVitePlugin(),
+        ],
+    },
     // Tauri expects a fixed port during dev
     server: {
         port: 5175,

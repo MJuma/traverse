@@ -28,6 +28,12 @@
  * `nodePolyfills({ overrides: { fs: null } })` themselves alongside this
  * plugin. See `docs/guide/quick-start.md` for the full Vite setup.
  *
+ * **Production builds**: Vite only applies the main `plugins` array to workers
+ * in dev. For a production build you MUST re-apply both this plugin and
+ * `nodePolyfills` via `worker.plugins`, or the kusto worker ships without the
+ * shim/polyfills and crashes at runtime with `ReferenceError: global is not
+ * defined` (breaking KQL highlighting + autocomplete in prod only).
+ *
  * @example
  * ```ts
  * // vite.config.ts
@@ -35,12 +41,18 @@
  * import { nodePolyfills } from 'vite-plugin-node-polyfills';
  * import { traverseVitePlugin } from '@mhjuma/traverse/vite-plugin';
  *
+ * const traversePlugins = () => [
+ *     nodePolyfills({ overrides: { fs: null } }),
+ *     traverseVitePlugin(),
+ * ];
+ *
  * export default defineConfig({
  *     plugins: [
  *         // ... your own plugins ...
- *         nodePolyfills({ overrides: { fs: null } }),
- *         traverseVitePlugin(),
+ *         ...traversePlugins(),
  *     ],
+ *     // Required for production builds — see note above.
+ *     worker: { plugins: traversePlugins },
  * });
  * ```
  */
