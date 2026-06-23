@@ -11,8 +11,9 @@ import {
     Spinner,
 } from '@fluentui/react-components';
 import { ArrowDownload24Regular, ArrowClockwise24Regular } from '@fluentui/react-icons';
+import { getVersion } from '@tauri-apps/api/app';
 
-import { checkForUpdate, installUpdate } from './updater';
+import { checkForUpdate, downloadUpdate, installUpdate, relaunchApp } from './updater';
 import type { Update } from './updater';
 
 type UpdateState =
@@ -21,6 +22,7 @@ type UpdateState =
     | { status: 'up-to-date' }
     | { status: 'available'; version: string; update: Update }
     | { status: 'downloading' }
+    | { status: 'ready'; update: Update }
     | { status: 'error'; message: string };
 
 const useStyles = makeStyles({
@@ -45,6 +47,11 @@ const downloadIcon = <ArrowDownload24Regular />;
 export function SettingsUpdate() {
     const styles = useStyles();
     const [state, setState] = useState<UpdateState>({ status: 'idle' });
+    const [currentVersion, setCurrentVersion] = useState<string>('');
+
+    useEffect(() => {
+        void getVersion().then(setCurrentVersion).catch(() => setCurrentVersion(''));
+    }, []);
 
     const handleCheck = useCallback(async () => {
         setState({ status: 'checking' });
@@ -60,13 +67,27 @@ export function SettingsUpdate() {
         }
     }, []);
 
-    const handleInstall = useCallback(async () => {
+    const handleDownload = useCallback(async () => {
         if (state.status !== 'available') {
             return;
         }
+        const { update } = state;
         setState({ status: 'downloading' });
         try {
+            await downloadUpdate(update);
+            setState({ status: 'ready', update });
+        } catch (err) {
+            setState({ status: 'error', message: String(err) });
+        }
+    }, [state]);
+
+    const handleRestart = useCallback(async () => {
+        if (state.status !== 'ready') {
+            return;
+        }
+        try {
             await installUpdate(state.update);
+            await relaunchApp();
         } catch (err) {
             setState({ status: 'error', message: String(err) });
         }
@@ -80,7 +101,7 @@ export function SettingsUpdate() {
         <Card className={styles.card}>
             <CardHeader header={header} />
             <Body1 className={styles.description}>
-                Current version: 0.1.0
+                Current version: {currentVersion || '—'}
             </Body1>
             <div className={styles.row}>
                 {state.status === 'idle' && (
@@ -102,13 +123,21 @@ export function SettingsUpdate() {
                 {state.status === 'available' && (
                     <>
                         <Badge appearance="filled" color="informative">v{state.version} available</Badge>
-                        <Button appearance="primary" icon={downloadIcon} onClick={handleInstall}>
-                            Download &amp; Install
+                        <Button appearance="primary" icon={downloadIcon} onClick={handleDownload}>
+                            Download Update
                         </Button>
                     </>
                 )}
                 {state.status === 'downloading' && (
                     <Spinner size="tiny" label="Downloading update…" />
+                )}
+                {state.status === 'ready' && (
+                    <>
+                        <Badge appearance="filled" color="success">Update downloaded</Badge>
+                        <Button appearance="primary" icon={checkIcon} onClick={handleRestart}>
+                            Restart &amp; Update
+                        </Button>
+                    </>
                 )}
                 {state.status === 'error' && (
                     <>
