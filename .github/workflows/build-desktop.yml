@@ -1,0 +1,135 @@
+name: Build Desktop
+
+# Reusable workflow that builds + signs the Tauri desktop binaries for every
+# platform and attaches them to a GitHub Release. It first uploads everything to
+# a DRAFT release, then flips it to published only once all assets (including
+# latest.json) are present — so the auto-updater never sees a release whose
+# binaries haven't finished uploading.
+on:
+  workflow_call:
+
+jobs:
+  # ── Resolve version + notes and create ONE draft release up front, so every
+  #    matrix job uploads to the same release (extract-changelog.sh needs tac,
+  #    which the Windows/macOS runners lack — so it only runs here on Linux) ──
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      release_id: ${{ steps.release.outputs.id }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Resolve version and notes
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./packages/core/package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          bash packages/scripts/extract-changelog.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
+
+      - name: Create or reuse draft release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ steps.meta.outputs.version }}"
+          # Reuse an existing release for this tag (draft or published) if present,
+          # otherwise create a single draft. Creating it once here — rather than
+          # letting each matrix job create its own — avoids duplicate draft
+          # releases and latest.json clobbering across the parallel matrix.
+          RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq "[.[] | select(.tag_name == \"${TAG}\")] | first | .id // empty")
+          if [ -z "$RELEASE_ID" ]; then
+            RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
+              -f tag_name="${TAG}" -F draft=true \
+              -f target_commitish="${GITHUB_SHA}" \
+              -f name="Traverse ${TAG}" \
+              -f body="$(cat "$RUNNER_TEMP/notes.md")" \
+              --jq '.id')
+            echo "Created draft release ${TAG} (id=${RELEASE_ID})"
+          else
+            echo "Reusing existing release ${TAG} (id=${RELEASE_ID})"
+          fi
+          echo "id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
+
+  # ── Build Tauri desktop binaries and upload them to the draft release ──
+  bundle:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      # Serialize the matrix: tauri-action does a read-merge-write of latest.json
+      # per platform, so concurrent jobs could clobber each other's entries.
+      max-parallel: 1
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            asset_suffix: linux-x64
+          - os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            asset_suffix: linux-arm64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            asset_suffix: macos-arm64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset_suffix: windows-x64
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            asset_suffix: windows-arm64
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install Linux dependencies
+        if: startsWith(matrix.os, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev xdg-utils
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build frontend
+        run: pnpm build:desktop
+
+      - name: Build Tauri
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: packages/desktop
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          tagName: v${{ needs.prepare.outputs.version }}
+          updaterJsonPreferNsis: true
+
+  # ── Publish the release only after every asset has been uploaded ──
+  publish-release:
+    needs: [prepare, bundle]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${{ needs.prepare.outputs.release_id }}" \
+            -F draft=false -f make_latest=true > /dev/null
+          echo "✅ Published release v${{ needs.prepare.outputs.version }} with all desktop assets attached."

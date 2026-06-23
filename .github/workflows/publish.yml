@@ -15,6 +15,8 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    outputs:
+      skip_publish: ${{ steps.version_check.outputs.skip_publish }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -57,3 +59,16 @@ jobs:
             git push origin "${TAG}"
             echo "✅ Created and pushed tag ${TAG}"
           fi
+
+  # Build + release the desktop binaries in this same run. tauri-action creates
+  # the GitHub Release and attaches the signed installers + latest.json, so we
+  # never depend on a release event being re-triggered by GITHUB_TOKEN (which
+  # GitHub suppresses).
+  desktop:
+    needs: publish
+    if: needs.publish.outputs.skip_publish != 'true'
+    permissions:
+      contents: write
+      id-token: write
+    secrets: inherit
+    uses: ./.github/workflows/build-desktop.yml

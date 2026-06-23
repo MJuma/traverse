@@ -36,3 +36,6 @@ jobs:
 
       - name: Check changeset
         run: bash packages/scripts/check-changeset.sh pr
+
+      - name: Check desktop version in sync with core
+        run: node packages/scripts/sync-desktop-version.mjs --check

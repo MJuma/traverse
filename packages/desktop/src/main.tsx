@@ -19,6 +19,7 @@ import { configureAppMonacoWorkers } from './monacoWorkers';
 import { SettingsPage } from './SettingsPage';
 import { buildThemes, getPreset } from './themes';
 import { withNotifications } from './notifications';
+import { UpdateNotifier } from './UpdateNotifier';
 import type { ThemeMode } from './SettingsTheme';
 
 configureAppMonacoWorkers();
@@ -215,6 +216,7 @@ function App() {
 
     return (
         <FluentProvider theme={theme} style={fullHeightStyle}>
+            <UpdateNotifier />
             <div className={styles.fullPage}>
                 <div className={styles.titlebarRegion} data-tauri-drag-region />
                 <div className={styles.appContent}>

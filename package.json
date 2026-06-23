@@ -26,7 +26,7 @@
         "docs:build": "vitepress build docs",
         "docs:preview": "vitepress preview docs",
         "changeset": "changeset",
-        "changeset:version": "changeset version",
+        "changeset:version": "changeset version && node packages/scripts/sync-desktop-version.mjs",
         "publish:core": "pnpm --filter @mhjuma/traverse publish --no-git-checks"
     },
     "pnpm": {
