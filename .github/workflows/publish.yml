@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       skip_publish: ${{ steps.version_check.outputs.skip_publish }}
+      tag_created: ${{ steps.tag.outputs.created }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -30,6 +31,10 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
 
+      # npm trusted publishing (OIDC) needs npm 11.5.1 or later. pnpm publish
+      # runs the npm CLI, thus it uses this version.
+      - run: npm install -g npm@^11.5.1
+
       - run: pnpm install --frozen-lockfile
 
       - name: Build
@@ -39,34 +44,45 @@ jobs:
         id: version_check
         run: bash packages/scripts/check-changeset.sh publish
 
+      # No token: npm gets a short-lived token through OIDC. The trusted
+      # publisher of the package on npmjs.com allows this workflow only. npm
+      # adds a provenance statement, and that needs the repository field. Set
+      # it here, because a change to packages/core needs a version bump.
       - name: Publish to npm
         if: steps.version_check.outputs.skip_publish != 'true'
-        run: pnpm --filter @mhjuma/traverse publish --no-git-checks
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          (cd packages/core && npm pkg set repository.type=git \
+            repository.url=git+https://github.com/MJuma/traverse.git \
+            repository.directory=packages/core)
+          pnpm --filter @mhjuma/traverse publish --no-git-checks
 
       - name: Create git tag
+        id: tag
         if: steps.version_check.outputs.skip_publish != 'true'
         run: |
           VERSION=$(node -p "require('./packages/core/package.json').version")
           TAG="v${VERSION}"
           if git ls-remote --tags origin "refs/tags/${TAG}" | grep -q "${TAG}"; then
             echo "ℹ️  Tag ${TAG} already exists — skipping."
+            echo "created=false" >> "$GITHUB_OUTPUT"
           else
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git tag "${TAG}"
             git push origin "${TAG}"
             echo "✅ Created and pushed tag ${TAG}"
+            echo "created=true" >> "$GITHUB_OUTPUT"
           fi
 
   # Build + release the desktop binaries in this same run. tauri-action creates
   # the GitHub Release and attaches the signed installers + latest.json, so we
   # never depend on a release event being re-triggered by GITHUB_TOKEN (which
   # GitHub suppresses).
+  # Build the desktop release only when this run made the tag. If the tag
+  # exists, that release exists too, for example from the manual workflow.
   desktop:
     needs: publish
-    if: needs.publish.outputs.skip_publish != 'true'
+    if: needs.publish.outputs.tag_created == 'true'
     permissions:
       contents: write
       id-token: write
